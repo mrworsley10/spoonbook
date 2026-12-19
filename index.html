@@ -2271,6 +2271,7 @@ const A = {
         <button class="mrow" data-act="toshop"><b>${I.cart} Add ingredients to shopping</b></button>
         ${(r.ingredients || []).length ? `<button class="mrow" data-act="kcal"><b>Work out calories per portion</b></button>` : ''}
         <button class="mrow" data-act="print"><b>Print it</b></button>
+        ${!Backend.canManage || Backend.cookbooks.some(c => c.role === 'editor' && c.id !== Backend.household.id) ? `<button class="mrow" data-act="copyto"><b>Copy to my cookbook</b><span>Keep your own copy to change as you like</span></button>` : ''}
         <button class="mrow danger" data-act="delmenu"><b>${S.confirmDelMenu ? 'Tap again to delete' : 'Delete recipe'}</b><span>Goes to Recently deleted for 30 days</span></button>
       </div>
       <button class="btn" data-act="closesheet">Close</button>`);
