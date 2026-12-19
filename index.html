@@ -191,6 +191,8 @@ nav.tabbar a[aria-current="page"]{color:var(--accent)}
 nav.tabbar .badge{position:absolute;top:2px;left:calc(50% + 8px);min-width:18px;height:18px;font-size:11px;padding:0 5px}
 .badge{min-width:20px;height:20px;border-radius:10px;background:var(--accent);color:var(--on-accent);font-size:12px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
 /* additions: fridge, sort, ratings, story, timers, plan */
+.samplenote{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:14px 0 4px;padding:12px 14px;border:1px dashed var(--line);border-radius:14px;font-size:14px;color:var(--muted)}
+.samplenote b{color:var(--fg);font-weight:600}
 .fridge-link{display:inline-block;margin-top:12px;font-size:15px;font-weight:500;text-decoration:none}
 .sortsel select{height:34px;border:1px solid var(--line);border-radius:17px;background:var(--surface);padding:0 12px;font-size:13px;font-weight:600;color:var(--muted)}
 .rate{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
@@ -829,7 +831,7 @@ function phOrImg(r, cls){
   return r.photo ? `<img src="${img(r.photo)}" alt="" loading="lazy">` : phFill(r);
 }
 function host(u){ try { return new URL(u).hostname.replace(/^www\./,''); } catch { return ''; } }
-function who(r){ if (!r.addedBy) return r.importedFrom ? 'From ChefTap' : ''; const n = S.names[r.addedBy]; return 'Added by ' + (n || 'someone'); }
+function who(r){ if (r.sample) return 'Example from Spoonbook'; if (!r.addedBy) return r.importedFrom ? 'From ChefTap' : ''; const n = S.names[r.addedBy]; return 'Added by ' + (n || 'someone'); }
 function toast(msg, undo){
   const t = document.getElementById('toast'); t.textContent = msg; t.hidden = false;
   if (undo){ const b = document.createElement('button'); b.className = 'undo'; b.textContent = 'Undo'; b.onclick = () => { t.hidden = true; undo(); }; t.appendChild(b); }
@@ -1111,12 +1113,12 @@ function bookView(){
   const nf = filterCount();
   return topBar() + `
   <h1 class="hello">${greeting()}</h1>
-  ${installHtml()}${guideHtml() || newsHtml()}
+  ${installHtml()}${guideHtml() || newsHtml()}${samplesHtml()}
   <label class="search">${I.search}<span class="sr">Search recipes</span><input id="q" type="search" enterkeyhint="search" placeholder="Search recipes or ingredients" value="${esc(S.q)}" autocomplete="off"></label>
   <a class="fridge-link" href="#fridge">What can I make with what’s in the fridge? →</a>
   <div id="picksWrap" ${S.q ? 'hidden' : ''}>
     <div class="picks" aria-label="${favs.length >= 3 ? 'Your favourites' : 'Ideas for tonight'}">
-      ${picks.map(r => `<a class="pick" href="#recipe-${esc(r.id)}"><span class="img ph">${phOrImg(r)}<span class="tag">${esc(r.category || 'Mains')}</span></span><span class="t">${esc(r.title)}</span></a>`).join('')}
+      ${picks.map(r => `<a class="pick" href="#recipe-${esc(r.id)}"><span class="img ph">${phOrImg(r)}<span class="tag">${r.sample ? 'Example' : esc(r.category || 'Mains')}</span></span><span class="t">${esc(r.title)}</span></a>`).join('')}
     </div>
   </div>
   <div class="cats" role="group" aria-label="Filter by category">
@@ -1167,6 +1169,12 @@ function newsItems(){
     else if (r.editedBy && r.editedBy !== S.me && (r.editedAt || 0) > S.seen) changed.push(r);
   }
   return fresh.length || changed.length ? { fresh, changed } : null;
+}
+// the three example recipes: say plainly they came from Spoonbook, and offer to clear them away
+function samplesHtml(){
+  const n = S.recipes.filter(r => r.sample).length; if (!n || !S.canEdit) return '';
+  return `<div class="samplenote"><span><b>${n === 1 ? 'There’s 1 example recipe' : `There are ${n} example recipes`}</b> from Spoonbook in your book, to try things out. ${S.recipes.length > n ? 'Your own recipes are all still here.' : 'Add your own whenever you’re ready.'}</span>
+    <button class="btn small" data-act="samplesgone">${S.confirmSamples ? 'Sure? Remove them' : 'Remove examples'}</button></div>`;
 }
 function newsHtml(){
   const n = newsItems(); if (!n) return '';
@@ -1246,7 +1254,7 @@ function welcomeHtml(){
     <button class="opt" data-act="sheet" data-mode="bulk"><span class="ic">${I.plus}</span><span><b>Bring lots across</b><span>From another recipe app like ChefTap, or a folder of old emails.</span></span></button>
     <button class="opt" data-act="typein"><span class="ic">${I.pen}</span><span><b>Type in a family favourite</b><span>Start from a blank recipe.</span></span></button>
   </div>
-  <div class="actions" style="margin-top:18px"><button class="btn small" data-act="samples">Add 3 example recipes to try it out</button><button class="btn small" data-act="people">Invite someone</button></div>
+  <div class="actions" style="margin-top:18px"><button class="btn small" data-act="samples">Add 3 example recipes to try things out</button><button class="btn small" data-act="people">Invite someone</button></div>
   <p class="hint" style="margin-top:12px">Examples can be deleted whenever you like.</p>`;
 }
 function favView(){
@@ -2124,6 +2132,12 @@ const A = {
   gobin(){ closeSheet(); go('bin'); },
   bulkdone(){ closeSheet(); S.sort = 'newest'; ls.set('sb-sort', 'newest'); S.cat = 'All'; S.tag = null; go('book'); render(true); },
   async restore(b){ const r = S.bin.find(x => x.id === b.dataset.id); if (!r) return; await patch(r.id, { deletedAt: null, deletedBy: null }); toast(r.title + ' is back in the book'); },
+  async samplesgone(){
+    if (!S.confirmSamples){ S.confirmSamples = true; render(); return; }
+    S.confirmSamples = false; const ex = S.recipes.filter(r => r.sample);
+    for (const r of ex){ try { await purgeRecipe(r); } catch {} }
+    toast(ex.length === 1 ? 'Example removed' : 'Examples removed');
+  },
   async purge(b){
     const id = b.dataset.id;
     if (S.confirmPurge !== id){ S.confirmPurge = id; render(); return; }
@@ -2624,7 +2638,7 @@ const A = {
   }
 };
 // things only editors can do; a viewer is told the cookbook is view only
-const EDIT_ACTS = new Set(['shopmenu','recipemenu','delmenu','clip','typein','readpaste','cliplink','fav','reviewed','editnote','savenote','makecover','delphoto','toshop','shopadd','del','save','additem','clearDone','clearAll','aisle','made','madeid','rate','planpick','planon','planadd','planthis','unplan','shopweek','restore','purge','usual','addstaple','unstaple','addusual','unusual','pantry','kcal','samples','shoptick']);
+const EDIT_ACTS = new Set(['shopmenu','recipemenu','delmenu','clip','typein','readpaste','cliplink','fav','reviewed','editnote','savenote','makecover','delphoto','toshop','shopadd','samplesgone','del','save','additem','clearDone','clearAll','aisle','made','madeid','rate','planpick','planon','planadd','planthis','unplan','shopweek','restore','purge','usual','addstaple','unstaple','addusual','unusual','pantry','kcal','samples','shoptick']);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const fn = A[b.dataset.act]; if (!fn) return;
