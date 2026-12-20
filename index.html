@@ -1030,11 +1030,38 @@ function filtered(){
   if (S.cat !== 'All') list = list.filter(r => (r.category || 'Mains') === S.cat);
   if (dietActive()) list = list.filter(dietPasses);
   if (S.tag) list = list.filter(r => S.tag.startsWith('spice:') ? r.spice != null && r.spice === +S.tag.slice(6) : (r.tags || []).includes(S.tag));
-  if (q) list = list.filter(r => (r.title + ' ' + (r.ingredients || []).join(' ')).toLowerCase().includes(q));
+  S.partial = false;
+  if (q){
+    const hay = r => (r.title + ' ' + (r.ingredients || []).join(' ')).toLowerCase();
+    const whole = list.filter(r => hay(r).includes(q));
+    const words = searchTerms(q);
+    if (whole.length || words.length < 2) return sorted(whole.length ? whole : list.filter(r => words.length && words.every(w => has(hay(r), w))));
+    // several words ("chicken tomatoes"): recipes with all of them, in any order
+    const all = list.filter(r => words.every(w => has(hay(r), w)));
+    if (all.length) return sorted(all);
+    // none has them all: the ones using the most of them, so leftovers still find a home
+    S.partial = true;
+    return list.map(r => ({ r, n: words.filter(w => has(hay(r), w)).length })).filter(x => x.n).sort((a, b) => b.n - a.n || (a.r.ingredients || []).length - (b.r.ingredients || []).length).map(x => x.r);
+  }
   return sorted(list);
 }
+// "chicken, cherry tomatoes" or "chicken and tomatoes" or "chicken tomatoes": the things being looked for
+const STOPW = new Set(['and', 'with', 'or', 'the', 'a', 'of', 'some', 'in', 'to', 'use', 'up', 'left', 'leftover', 'leftovers']);
+function searchTerms(q){
+  q = q.toLowerCase().replace(/&/g, ',').replace(/\band\b|\bwith\b|\bor\b/g, ',');
+  const parts = /,|\n/.test(q) ? q.split(/[,\n]+/) : q.split(/\s+/);
+  return [...new Set(parts.map(x => x.trim().split(/\s+/).filter(t => !STOPW.has(t)).join(' ')).filter(x => x.length > 1))];
+}
+// does a recipe's text mention this? (tomatoes finds tomato, berry finds berries)
+const stem = w => w.replace(/oes$/, 'o').replace(/ies$/, 'y').replace(/([^s])s$/, '$1');
+const has = (hay, w) => { const b = stem(w); return hay.includes(b) || hay.includes(w) || (b.endsWith('y') && hay.includes(b.slice(0, -1) + 'ies')); };
 function listHtml(){
   const list = filtered();
+  const words = S.q ? searchTerms(S.q.trim()) : [];
+  if (S.q && words.length > 1 && list.length && !S.grid){
+    const hay = r => (r.title + ' ' + (r.ingredients || []).join(' ')).toLowerCase();
+    return (S.partial ? `<p class="hint" style="margin:6px 0 10px">No recipe uses all of those. These use the most of them:</p>` : '') + `<ul class="list">${list.slice(0, 60).map(r => { const hit = words.filter(w => has(hay(r), w)); return rowHtml(r, `Uses ${hit.length === words.length ? 'all of them' : hit.length + ' of ' + words.length}: ${esc(hit.join(', '))}`); }).join('')}</ul>`;
+  }
   if (!list.length) return S.q ? `<div class="empty">Nothing matches “${esc(S.q)}”. Try an ingredient, like <em>chorizo</em>.</div>` : `<div class="empty">No recipes ${S.tag || S.cat !== 'All' ? 'match that filter' : 'here'} yet.</div>`;
   if (S.grid) return `<ul class="grid">${list.map(r => { const avg = avgRating(r); return `<li><a href="#recipe-${esc(r.id)}"><span class="img ph">${phOrImg(r)}</span><span class="t">${esc(r.title)}${r.favourite ? '<span class="dot" title="Favourite"></span>' : ''}</span>
     <span class="s">${[r.totalMins ? mins(r.totalMins) : esc(r.category || 'Mains'), avg ? '★ ' + (Math.round(avg * 10) / 10) : '', r.spice ? chillies(r.spice) : ''].filter(Boolean).join(' · ')}</span></a></li>`; }).join('')}</ul>`;
@@ -1114,7 +1141,7 @@ function bookView(){
   return topBar() + `
   <h1 class="hello">${greeting()}</h1>
   ${installHtml()}${guideHtml() || newsHtml()}${samplesHtml()}
-  <label class="search">${I.search}<span class="sr">Search recipes</span><input id="q" type="search" enterkeyhint="search" placeholder="Search recipes or ingredients" value="${esc(S.q)}" autocomplete="off"></label>
+  <label class="search">${I.search}<span class="sr">Search recipes</span><input id="q" type="search" enterkeyhint="search" placeholder="Search recipes or ingredients, e.g. chicken tomatoes" value="${esc(S.q)}" autocomplete="off"></label>
   <a class="fridge-link" href="#fridge">What can I make with what’s in the fridge? →</a>
   <div id="picksWrap" ${S.q ? 'hidden' : ''}>
     <div class="picks" aria-label="${favs.length >= 3 ? 'Your favourites' : 'Ideas for tonight'}">
@@ -1595,9 +1622,9 @@ function eatingSheet(k){
     <button class="btn" data-act="closesheet">Done</button>`);
 }
 function fridgeResults(){
-  const terms = S.fridge.toLowerCase().split(/[,\n]+/).map(s => s.trim()).filter(s => s.length > 1);
+  const terms = searchTerms(S.fridge);
   if (!terms.length) return `<div class="empty">Type a few things you’ve got, separated by commas.</div>`;
-  const scored = S.recipes.map(r => { const hay = (r.ingredients || []).join(' ').toLowerCase(); const hit = terms.filter(t => hay.includes(t.replace(/(es|s)$/, ''))); return { r, hit }; })
+  const scored = S.recipes.map(r => { const hay = (r.ingredients || []).join(' ').toLowerCase(); const hit = terms.filter(t => has(hay, t)); return { r, hit }; })
     .filter(x => x.hit.length).sort((a, b) => b.hit.length - a.hit.length || (a.r.ingredients || []).length - (b.r.ingredients || []).length);
   if (!scored.length) return `<div class="empty">No recipes use any of those. Try simpler words, like “chicken” or “cream”.</div>`;
   return `<ul class="list">${scored.slice(0, 40).map(({ r, hit }) => rowHtml(r, `Uses ${hit.length} of ${terms.length}: ${esc(hit.join(', '))} · ${realIngs(r).length} ingredient${realIngs(r).length === 1 ? '' : 's'}`)).join('')}</ul>`;
